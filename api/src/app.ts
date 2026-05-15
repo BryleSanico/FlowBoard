@@ -2,7 +2,18 @@ import express, { Request, Response, NextFunction } from 'express'
 import { AppError, globalErrorHandler } from './errors/AppError'
 import logger from './lib/logger'
 import { prisma } from './lib/prisma'
+import authRouter from './routes/auth'
+import boardsRouter from './routes/boards'
 import tasksRouter from './routes/tasks'
+
+const REQUIRED_ENV_VARS = ['DATABASE_URL', 'JWT_SECRET', 'JWT_REFRESH_SECRET', 'REDIS_HOST']
+
+for (const key of REQUIRED_ENV_VARS) {
+  if (!process.env[key]) {
+    logger.error({ key }, 'Missing required environment variable')
+    process.exit(1)
+  }
+}
 
 const app = express()
 
@@ -10,6 +21,8 @@ app.set('trust proxy', 1)
 
 app.use(express.json())
 
+app.use('/auth', authRouter)
+app.use('/boards', boardsRouter)
 app.use('/tasks', tasksRouter)
 
 // 404 catch-all — must come after all route mounts

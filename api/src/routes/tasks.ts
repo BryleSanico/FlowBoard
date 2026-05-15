@@ -1,5 +1,8 @@
 import { Request, Response, NextFunction, Router } from 'express'
 import { z } from 'zod'
+import { AppError } from '../errors/AppError'
+import { prisma } from '../lib/prisma'
+import { authenticate } from '../middleware/authenticate'
 
 const TaskIdParamSchema = z.object({
   id: z.string().uuid('Invalid task ID'),
@@ -22,28 +25,22 @@ const UpdateTaskSchema = z.object({
   { message: 'At least one field must be provided' }
 )
 
-type CreateTaskInput = z.infer<typeof CreateTaskSchema>
-type UpdateTaskInput = z.infer<typeof UpdateTaskSchema>
-
-const STUB_TASK = {
-  id: '550e8400-e29b-41d4-a716-446655440000',
-  title: 'Stub Task',
-  description: null,
-  status: 'TODO',
-  priority: 'MEDIUM',
-  boardId: '550e8400-e29b-41d4-a716-446655440001',
-  createdAt: new Date().toISOString(),
-  updatedAt: new Date().toISOString(),
-}
-
 export const getTask = async (
   req: Request<{ id: string }>,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
   try {
-    TaskIdParamSchema.parse(req.params)
-    res.json({ success: true, data: STUB_TASK })
+    const { id } = TaskIdParamSchema.parse(req.params)
+    const task = await prisma.task.findUnique({
+      where: { id },
+      include: { board: { select: { ownerId: true } } },
+    })
+    if (!task) throw new AppError('Task not found', 404, 'TASK_NOT_FOUND')
+    if (task.board.ownerId !== req.user.id) throw new AppError('Forbidden', 403, 'FORBIDDEN')
+    // Exclude the board join from the response — ownership check only
+    const { board: _board, ...taskData } = task
+    res.json({ success: true, data: taskData })
   } catch (err) {
     next(err)
   }
@@ -55,11 +52,15 @@ export const createTask = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const data: CreateTaskInput = CreateTaskSchema.parse(req.body)
-    res.status(201).json({
-      success: true,
-      data: { ...STUB_TASK, ...data },
+    const data = CreateTaskSchema.parse(req.body)
+    const board = await prisma.board.findUnique({
+      where: { id: data.boardId },
+      select: { ownerId: true },
     })
+    if (!board) throw new AppError('Board not found', 404, 'BOARD_NOT_FOUND')
+    if (board.ownerId !== req.user.id) throw new AppError('Forbidden', 403, 'FORBIDDEN')
+    const task = await prisma.task.create({ data })
+    res.status(201).json({ success: true, data: task })
   } catch (err) {
     next(err)
   }
@@ -71,12 +72,16 @@ export const updateTask = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    TaskIdParamSchema.parse(req.params)
-    const data: UpdateTaskInput = UpdateTaskSchema.parse(req.body)
-    res.json({
-      success: true,
-      data: { ...STUB_TASK, ...data },
+    const { id } = TaskIdParamSchema.parse(req.params)
+    const data = UpdateTaskSchema.parse(req.body)
+    const task = await prisma.task.findUnique({
+      where: { id },
+      include: { board: { select: { ownerId: true } } },
     })
+    if (!task) throw new AppError('Task not found', 404, 'TASK_NOT_FOUND')
+    if (task.board.ownerId !== req.user.id) throw new AppError('Forbidden', 403, 'FORBIDDEN')
+    const updated = await prisma.task.update({ where: { id }, data })
+    res.json({ success: true, data: updated })
   } catch (err) {
     next(err)
   }
@@ -88,7 +93,14 @@ export const deleteTask = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    TaskIdParamSchema.parse(req.params)
+    const { id } = TaskIdParamSchema.parse(req.params)
+    const task = await prisma.task.findUnique({
+      where: { id },
+      include: { board: { select: { ownerId: true } } },
+    })
+    if (!task) throw new AppError('Task not found', 404, 'TASK_NOT_FOUND')
+    if (task.board.ownerId !== req.user.id) throw new AppError('Forbidden', 403, 'FORBIDDEN')
+    await prisma.task.delete({ where: { id } })
     res.status(204).send()
   } catch (err) {
     next(err)
@@ -96,6 +108,8 @@ export const deleteTask = async (
 }
 
 const router = Router()
+
+router.use(authenticate)
 
 router.get('/:id', getTask)
 router.post('/', createTask)
