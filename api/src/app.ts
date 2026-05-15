@@ -1,12 +1,15 @@
 import express, { Request, Response, NextFunction } from 'express'
 import { AppError, globalErrorHandler } from './errors/AppError'
 import logger from './lib/logger'
+import tasksRouter from './routes/tasks'
 
 const app = express()
 
 app.set('trust proxy', 1)
 
 app.use(express.json())
+
+app.use('/tasks', tasksRouter)
 
 // 404 catch-all — must come after all route mounts
 app.use((req: Request, res: Response, next: NextFunction) => {
