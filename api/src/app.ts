@@ -1,6 +1,7 @@
 import express, { Request, Response, NextFunction } from 'express'
 import { AppError, globalErrorHandler } from './errors/AppError'
 import logger from './lib/logger'
+import { prisma } from './lib/prisma'
 import tasksRouter from './routes/tasks'
 
 const app = express()
@@ -27,7 +28,10 @@ const server = app.listen(PORT, () => {
 
 process.on('SIGTERM', () => {
   logger.info('SIGTERM received — shutting down')
-  server.close(() => process.exit(0))
+  server.close(async () => {
+    await prisma.$disconnect()
+    process.exit(0)
+  })
 })
 
 process.on('unhandledRejection', (reason) => {
