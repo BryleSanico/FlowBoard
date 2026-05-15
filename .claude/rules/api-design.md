@@ -153,3 +153,22 @@ const QuerySchema = z.object({
 
 **18. API versioning is not required for FlowBoard's scope.**
 When versioning is needed: URL prefix (`/v1/`) is the most explicit and widely supported strategy. Avoid header-based versioning for public APIs — it is invisible in URLs and harder to test.
+
+---
+
+## Postman Collection
+
+**19. Every new route must have a corresponding request in the Postman collection.**
+The collection lives at `postman/collections/FlowBoard-Capstone.postman_collection.json`. Add the request to the folder that matches its resource (`Boards Endpoints`, `Tasks Endpoints`, etc.).
+
+**20. Request naming follows `/path - Action` — no HTTP method prefix.**
+```
+/boards          - List All Boards
+/boards          - Create Board
+/boards/:id      - Get Board
+/boards/:id      - Delete Board
+```
+The HTTP method is already visible from the request icon in Postman. The name should convey what the endpoint does, not repeat the method.
+
+**21. Environment variables are used for all dynamic values — never hardcoded IDs.**
+Use `{{baseUrl}}`, `{{boardId}}`, `{{taskId}}`, `{{accessToken}}` from the `FlowBoard-Local` environment (`postman/environments/FlowBoard-Local.postman_environment.json`). Add a `pm.environment.set()` test script on any request that creates a resource.

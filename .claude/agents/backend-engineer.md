@@ -90,5 +90,6 @@ When you finish an implementation, end your response with:
 **TypeScript:** [pass / needs fix — list issues]
 **Security:** [clean / flag for @security-auditor — list concerns]
 **Tests needed:** [list the test cases @qa-tester should write]
+**Postman:** [updated with new requests / no new routes — no update needed]
 **Commit tag:** [the exact day-XX commit message from the milestone table]
 ```
