@@ -67,6 +67,8 @@ PORT=3000
 NODE_ENV=development
 LOG_LEVEL=info
 ALLOWED_ORIGINS=http://localhost:3000
+SEED_EMAIL=<YOUR_EMAIL>
+SEED_PASSWORD=<YOUR_PASSWORD>
 ```
 
 > JWT secrets must be **at least 32 characters**. Generate a secure value with:
@@ -126,6 +128,13 @@ Creates one user, two boards, and three tasks with hashed passwords.
 docker compose exec api npx prisma db seed
 ```
 
+The seed account credentials are read from `SEED_EMAIL` and `SEED_PASSWORD` in your `.env` file. If either is not set, the seed falls back to:
+
+- **Email:** `dev@flowboard.local`
+- **Password:** `DevPassword123!`
+
+Use these credentials with `POST /auth/login` once auth routes are implemented (Day 5). The seed is idempotent — running it multiple times produces the same result.
+
 ### Open Prisma Studio (database browser)
 
 ```bash
@@ -136,59 +145,19 @@ docker compose exec api npx prisma studio
 
 ## API Reference
 
-All routes are prefixed with `/api` through Nginx. Authenticated routes require `Authorization: Bearer <accessToken>`.
+Full endpoint contracts, request/response shapes, and error codes are documented in [`docs/api-reference.md`](docs/api-reference.md).
 
-### Auth
+**Endpoint summary**
 
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| `POST` | `/auth/register` | None | Register — returns access + refresh tokens |
-| `POST` | `/auth/login` | None | Login — returns access + refresh tokens |
-| `POST` | `/auth/refresh` | None | Rotate refresh token — invalidates old token |
-| `POST` | `/auth/logout` | Bearer | Delete refresh token from Redis |
+| Group | Routes |
+|-------|--------|
+| Auth | `POST /auth/register` `POST /auth/login` `POST /auth/refresh` `POST /auth/logout` |
+| Boards | `GET /boards` `POST /boards` `GET /boards/:id` `DELETE /boards/:id` |
+| Tasks | `GET /tasks/:id` `POST /tasks` `PATCH /tasks/:id` `DELETE /tasks/:id` |
+| Audit Logs | `GET /audit-logs` |
+| Health | `GET /health` `GET /ready` |
 
-### Boards
-
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| `GET` | `/boards` | Bearer | List boards owned by the authenticated user |
-| `POST` | `/boards` | Bearer | Create a board |
-| `GET` | `/boards/:id` | Bearer | Get a board (403 if not owner) |
-| `DELETE` | `/boards/:id` | Bearer | Delete a board (403 if not owner) |
-
-### Tasks
-
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| `GET` | `/tasks/:id` | Bearer | Get a task (403 if not owner) |
-| `POST` | `/tasks` | Bearer | Create a task and publish a Redis Stream event |
-| `PATCH` | `/tasks/:id` | Bearer | Partial update — publishes a Redis Stream event |
-| `DELETE` | `/tasks/:id` | Bearer | Delete a task — publishes a Redis Stream event |
-
-### Audit Logs
-
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| `GET` | `/audit-logs` | Bearer | List audit logs owned by the authenticated user |
-
-### Health
-
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| `GET` | `/health` | None | Liveness check — always 200 if process is up |
-| `GET` | `/ready` | None | Readiness check — 200 if DB and Redis are reachable, 503 otherwise |
-
-### Response envelope
-
-All responses use a standard envelope:
-
-```json
-// Success
-{ "success": true, "data": { ... } }
-
-// Error
-{ "success": false, "message": "Human-readable message", "code": "MACHINE_READABLE_CODE" }
-```
+All routes are prefixed with `/api` through Nginx. Authenticated routes require `Authorization: Bearer <accessToken>`. All responses use `{ "success": true, "data": ... }` / `{ "success": false, "message": ..., "code": ... }`.
 
 ---
 
@@ -281,6 +250,11 @@ flowboard/
 │           └── taskDeleted.ts      # Writes AuditLog for DELETED events
 ├── nginx/
 │   └── nginx.conf
+├── docs/
+│   ├── api-reference.md            # Full endpoint contracts, request/response shapes, error codes
+│   ├── data-model.md               # ERD diagram, entity descriptions, enum values
+│   ├── error-handling.md           # AppError architecture, globalErrorHandler, error flows
+│   └── troubleshooting.md          # Common issues — Docker, DB, Redis, auth, tests, Security Gate
 ├── docker-compose.yml
 ├── docker-compose.test.yml
 ├── .env.example
@@ -291,17 +265,23 @@ flowboard/
 
 ## Data Model
 
+Entity relationships, field definitions, enum values, and the async AuditLog write path are documented in [`docs/data-model.md`](docs/data-model.md).
+
 ```
 User ──< Board ──< Task
 User ──< AuditLog
 ```
 
-| Model | Key fields |
-|-------|-----------|
-| `User` | id (UUID), email (unique), password (bcrypt hash) |
-| `Board` | id (UUID), name, ownerId → User |
-| `Task` | id (UUID), title, description?, status (TODO/IN_PROGRESS/REVIEW/DONE), priority (LOW/MEDIUM/HIGH), boardId → Board |
-| `AuditLog` | id (UUID), action (CREATED/UPDATED/DELETED), entity, entityId, userId → User |
+---
+
+## Documentation
+
+| Document | Description |
+|----------|-------------|
+| [`docs/api-reference.md`](docs/api-reference.md) | Full endpoint contracts, request/response shapes, and error code reference |
+| [`docs/data-model.md`](docs/data-model.md) | ERD diagram, entity field reference, enum values, and the async AuditLog write path |
+| [`docs/error-handling.md`](docs/error-handling.md) | AppError architecture, globalErrorHandler, validation, and common error flows |
+| [`docs/troubleshooting.md`](docs/troubleshooting.md) | Fixes for Docker, database, Redis, auth, worker, TypeScript, and test issues |
 
 ---
 
