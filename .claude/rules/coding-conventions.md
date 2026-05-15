@@ -90,6 +90,20 @@ const hasExpired = Date.now() > expiresAt
 
 ---
 
+## Zod Schemas
+
+**Co-locate Zod schemas with the route file that owns them.**
+`routes/tasks.ts` defines `CreateTaskSchema`, `UpdateTaskSchema`, and `TaskIdParamSchema` — not in a separate `src/schemas/` folder. Extract to a shared location only when a schema is imported by two or more route files. Premature extraction adds an indirection layer with no benefit when there is no reuse.
+```typescript
+// WRONG — separate folder when schema is used in exactly one place
+// src/schemas/task.ts  →  imported only by routes/tasks.ts
+
+// CORRECT — co-located with its route
+// src/routes/tasks.ts  defines and uses CreateTaskSchema in the same file
+```
+
+---
+
 ## Imports
 
 **15. Import order (enforced mentally, automated if ESLint is added):**
