@@ -1,0 +1,10 @@
+services:
+  api:
+    build:
+      context: ./api
+      target: builder
+    command: npx jest --runInBand --forceExit
+    environment:
+      DATABASE_URL: postgresql://postgres:localhost@db:5432/flowboard_test
+      NODE_ENV: test
+      LOG_LEVEL: silent
