@@ -1,0 +1,261 @@
+{
+  "info": {
+    "_postman_id": "flowboard-capstone-collection-v1",
+    "name": "FlowBoard-Capstone",
+    "description": "FlowBoard Production Task Management API — Node.js Engineering Program Part 2 (Stratpoint).\n\nCurrent state: Day 5 — Auth register/login, JWT middleware, ownership checks on all board and task routes.\n\nRequires the FlowBoard-Local environment to be active. Run /auth/register or /auth/login first to populate {{accessToken}}.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Auth Endpoints",
+      "description": "Authentication — register and login. Login/register test scripts auto-populate {{accessToken}} and {{refreshToken}} in the environment.",
+      "item": [
+        {
+          "name": "/auth/register - Register",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const response = pm.response.json();",
+                  "if (response.success && response.data) {",
+                  "    pm.environment.set('accessToken', response.data.accessToken);",
+                  "    pm.environment.set('refreshToken', response.data.refreshToken);",
+                  "    pm.environment.set('userId', response.data.user.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"dev@flowboard.local\",\n  \"password\": \"DevPassword123!\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "register"]
+            },
+            "description": "Create a new user account. Returns 201 with accessToken (15m), refreshToken (7d), and user object. Saves tokens and userId to the environment. Returns 409 if email is already registered."
+          }
+        },
+        {
+          "name": "/auth/login - Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const response = pm.response.json();",
+                  "if (response.success && response.data) {",
+                  "    pm.environment.set('accessToken', response.data.accessToken);",
+                  "    pm.environment.set('refreshToken', response.data.refreshToken);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"dev@flowboard.local\",\n  \"password\": \"DevPassword123!\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "login"]
+            },
+            "description": "Authenticate and receive a token pair. Returns 200 with accessToken (15m) and refreshToken (7d). Saves tokens to the environment. Returns 401 for any credential failure — same message for unknown email and wrong password."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Boards Endpoints",
+      "description": "Full CRUD for boards. All requests require Authorization: Bearer {{accessToken}}. Each board is scoped to the authenticated user — GET /boards returns only boards you own.",
+      "item": [
+        {
+          "name": "/boards - List All Boards",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/boards",
+              "host": ["{{baseUrl}}"],
+              "path": ["boards"]
+            },
+            "description": "Returns only boards owned by the authenticated user. Returns 401 without a valid token."
+          }
+        },
+        {
+          "name": "/boards - Create Board",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const response = pm.response.json();",
+                  "if (response.success && response.data && response.data.id) {",
+                  "    pm.environment.set('boardId', response.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"My Board\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/boards",
+              "host": ["{{baseUrl}}"],
+              "path": ["boards"]
+            },
+            "description": "Create a new board. ownerId is set server-side from the JWT — do not include it in the body. Saves the created boardId to the environment."
+          }
+        },
+        {
+          "name": "/boards/:id - Get Board",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/boards/{{boardId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["boards", "{{boardId}}"]
+            },
+            "description": "Returns the board with its tasks array. Returns 403 if the board belongs to a different user. Returns 404 if not found."
+          }
+        },
+        {
+          "name": "/boards/:id - Delete Board",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/boards/{{boardId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["boards", "{{boardId}}"]
+            },
+            "description": "Deletes the board and all its tasks atomically. Returns 204 No Content. Returns 403 if the board belongs to a different user."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tasks Endpoints",
+      "description": "Full CRUD for tasks. All requests require Authorization: Bearer {{accessToken}}. Task ownership is enforced via the parent board — only the board owner can read or mutate its tasks.",
+      "item": [
+        {
+          "name": "/tasks/:id - Get Task",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tasks/{{taskId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["tasks", "{{taskId}}"]
+            },
+            "description": "Returns a task by ID. Returns 403 if the task's board belongs to a different user. Returns 404 if not found."
+          }
+        },
+        {
+          "name": "/tasks - Create Task",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const response = pm.response.json();",
+                  "if (response.success && response.data && response.data.id) {",
+                  "    pm.environment.set('taskId', response.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"My Task\",\n  \"description\": \"Task description\",\n  \"priority\": \"HIGH\",\n  \"boardId\": \"{{boardId}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/tasks",
+              "host": ["{{baseUrl}}"],
+              "path": ["tasks"]
+            },
+            "description": "Create a new task. boardId must reference a board you own — returns 403 if the board belongs to a different user, 404 if board not found. priority defaults to MEDIUM. Saves taskId to the environment."
+          }
+        },
+        {
+          "name": "/tasks/:id - Update Task",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"IN_PROGRESS\",\n  \"priority\": \"HIGH\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/tasks/{{taskId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["tasks", "{{taskId}}"]
+            },
+            "description": "Partial update — all fields optional but at least one required. Valid status: TODO, IN_PROGRESS, REVIEW, DONE. Valid priority: LOW, MEDIUM, HIGH. Returns 403 if the task belongs to a different user."
+          }
+        },
+        {
+          "name": "/tasks/:id - Delete Task",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tasks/{{taskId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["tasks", "{{taskId}}"]
+            },
+            "description": "Deletes a task. Returns 204 No Content. Returns 403 if the task belongs to a different user."
+          }
+        }
+      ]
+    }
+  ]
+}
