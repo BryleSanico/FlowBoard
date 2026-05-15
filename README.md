@@ -1,0 +1,345 @@
+# FlowBoard — Task Management REST API
+
+![Node.js](https://img.shields.io/badge/Node.js-22_LTS-339933?logo=node.js&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.x_strict-3178C6?logo=typescript&logoColor=white)
+![Express](https://img.shields.io/badge/Express-4.x-000000?logo=express&logoColor=white)
+![Prisma](https://img.shields.io/badge/Prisma-5.x-2D3748?logo=prisma&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)
+![Zod](https://img.shields.io/badge/Zod-3.x_Validation-3E67B1?logo=zod&logoColor=white)
+![JWT](https://img.shields.io/badge/JWT-Auth-000000?logo=jsonwebtokens&logoColor=white)
+![Jest](https://img.shields.io/badge/Jest-29.x_Testing-C21325?logo=jest&logoColor=white)
+![Supertest](https://img.shields.io/badge/Supertest-Integration_Tests-009688?logo=testcafe&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+![Nginx](https://img.shields.io/badge/Nginx-Reverse_Proxy-009639?logo=nginx&logoColor=white)
+
+> **A production-grade task management REST API — Express + Prisma + PostgreSQL + Redis, with JWT auth, token rotation, Redis Stream event processing, async audit logging, and OWASP-hardened security.**
+
+---
+
+## Architecture
+
+FlowBoard runs as five Docker services orchestrated by Docker Compose.
+
+| Service | Technology | Responsibility | Port |
+|---------|-----------|----------------|------|
+| `api` | Node.js 22 / TypeScript / Express | HTTP requests, input validation, business logic, event publishing | 3000 (internal) |
+| `worker` | Node.js 22 / TypeScript | Redis Stream consumer, AuditLog writes, retry/DLQ logic | — |
+| `db` | PostgreSQL 16 | Primary relational data store | 5432 (internal) |
+| `redis` | Redis 7 | Rate limiting, refresh token store, event stream | 6379 (internal) |
+| `nginx` | Nginx Alpine | Reverse proxy — forwards `/api/*` to api container | **80 (host)** |
+
+Only Nginx is exposed to the host. All other services communicate on the internal Docker network.
+
+---
+
+## Prerequisites
+
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) 24+ (includes Docker Compose v2)
+- No local Node.js or PostgreSQL installation required — everything runs in Docker
+
+---
+
+## Setup
+
+### 1. Clone the repository
+
+```bash
+git clone <repo-url>
+cd flowboard
+```
+
+### 2. Create your environment file
+
+```bash
+cp .env.example .env
+```
+
+Open `.env` and replace every `CHANGE_ME` placeholder:
+
+```env
+DATABASE_URL=postgresql://postgres:your_db_password@db:5432/flowboard
+JWT_SECRET=your_random_64_char_hex_string_here
+JWT_REFRESH_SECRET=another_random_64_char_hex_string_here
+REDIS_HOST=redis
+REDIS_PORT=6379
+PORT=3000
+NODE_ENV=development
+LOG_LEVEL=info
+ALLOWED_ORIGINS=http://localhost:3000
+```
+
+> JWT secrets must be **at least 32 characters**. Generate a secure value with:
+> ```bash
+> openssl rand -hex 32
+> ```
+
+---
+
+## Running the App
+
+### Start all services
+
+```bash
+docker compose up --build
+```
+
+All five services start in the correct order (PostgreSQL and Redis health-checked before the API and Worker come up). No manual steps required.
+
+### Verify everything is running
+
+```bash
+curl http://localhost/api/health
+# { "status": "ok", "uptime": 12.34 }
+
+curl http://localhost/api/ready
+# { "status": "ready", "db": "ok", "redis": "ok" }
+```
+
+### Stop all services
+
+```bash
+docker compose down
+```
+
+To also remove persisted volumes (database and Redis data):
+
+```bash
+docker compose down -v
+```
+
+---
+
+## Database
+
+### Run migrations
+
+```bash
+docker compose exec api npx prisma migrate dev --name init
+```
+
+### Seed development data
+
+Creates one user, two boards, and three tasks with hashed passwords.
+
+```bash
+docker compose exec api npx prisma db seed
+```
+
+### Open Prisma Studio (database browser)
+
+```bash
+docker compose exec api npx prisma studio
+```
+
+---
+
+## API Reference
+
+All routes are prefixed with `/api` through Nginx. Authenticated routes require `Authorization: Bearer <accessToken>`.
+
+### Auth
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `POST` | `/auth/register` | None | Register — returns access + refresh tokens |
+| `POST` | `/auth/login` | None | Login — returns access + refresh tokens |
+| `POST` | `/auth/refresh` | None | Rotate refresh token — invalidates old token |
+| `POST` | `/auth/logout` | Bearer | Delete refresh token from Redis |
+
+### Boards
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/boards` | Bearer | List boards owned by the authenticated user |
+| `POST` | `/boards` | Bearer | Create a board |
+| `GET` | `/boards/:id` | Bearer | Get a board (403 if not owner) |
+| `DELETE` | `/boards/:id` | Bearer | Delete a board (403 if not owner) |
+
+### Tasks
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/tasks/:id` | Bearer | Get a task (403 if not owner) |
+| `POST` | `/tasks` | Bearer | Create a task and publish a Redis Stream event |
+| `PATCH` | `/tasks/:id` | Bearer | Partial update — publishes a Redis Stream event |
+| `DELETE` | `/tasks/:id` | Bearer | Delete a task — publishes a Redis Stream event |
+
+### Audit Logs
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/audit-logs` | Bearer | List audit logs owned by the authenticated user |
+
+### Health
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/health` | None | Liveness check — always 200 if process is up |
+| `GET` | `/ready` | None | Readiness check — 200 if DB and Redis are reachable, 503 otherwise |
+
+### Response envelope
+
+All responses use a standard envelope:
+
+```json
+// Success
+{ "success": true, "data": { ... } }
+
+// Error
+{ "success": false, "message": "Human-readable message", "code": "MACHINE_READABLE_CODE" }
+```
+
+---
+
+## Running Tests
+
+Tests run inside Docker against a dedicated test database — no host setup needed.
+
+### Run the full test suite
+
+```bash
+docker compose -f docker-compose.test.yml up --build --abort-on-container-exit
+```
+
+### Run tests interactively (exec into the running test container)
+
+```bash
+# Start the test stack
+docker compose -f docker-compose.test.yml up -d --build
+
+# Run all tests
+docker compose -f docker-compose.test.yml exec api npx jest
+
+# Run with coverage report
+docker compose -f docker-compose.test.yml exec api npx jest --coverage
+
+# Run a single test file
+docker compose -f docker-compose.test.yml exec api npx jest tests/auth.test.ts
+```
+
+Coverage gate: **≥ 80% lines** and **≥ 80% branches**.
+
+### Test files
+
+| File | Coverage |
+|------|----------|
+| `tests/auth.test.ts` | Register, login, refresh, replay attack, logout, rate limit |
+| `tests/boards.test.ts` | CRUD, ownership (403), unauthenticated (401), validation (422) |
+| `tests/tasks.test.ts` | CRUD, ownership (403), unauthenticated (401), validation (422) |
+| `tests/health.test.ts` | `/health` and `/ready` endpoints |
+
+---
+
+## TypeScript
+
+Run the type checker inside the container (must pass with zero errors):
+
+```bash
+docker compose exec api npx tsc --noEmit
+```
+
+---
+
+## Project Structure
+
+```
+flowboard/
+├── api/
+│   ├── src/
+│   │   ├── app.ts                  # Express setup, middleware stack, global error handler
+│   │   ├── routes/
+│   │   │   ├── auth.ts             # /auth/* — register, login, refresh, logout
+│   │   │   ├── boards.ts           # /boards/* — CRUD
+│   │   │   ├── tasks.ts            # /tasks/* — CRUD + event publishing
+│   │   │   └── health.ts           # /health, /ready
+│   │   ├── middleware/
+│   │   │   ├── authenticate.ts     # JWT verification, attaches req.user
+│   │   │   └── rateLimiter.ts      # Redis INCR/EXPIRE, fail-open on Redis error
+│   │   ├── lib/
+│   │   │   ├── prisma.ts           # Prisma Client singleton
+│   │   │   ├── redis.ts            # ioredis client singleton
+│   │   │   ├── logger.ts           # Pino logger with redaction config
+│   │   │   └── events.ts           # publishTaskEvent — writes to tasks:events stream
+│   │   └── errors/
+│   │       └── AppError.ts         # Custom error class + globalErrorHandler middleware
+│   ├── prisma/
+│   │   ├── schema.prisma
+│   │   ├── migrations/
+│   │   └── seed.ts
+│   └── tests/
+│       ├── auth.test.ts
+│       ├── boards.test.ts
+│       ├── tasks.test.ts
+│       └── health.test.ts
+├── worker/
+│   └── src/
+│       ├── index.ts                # Consumer loop — XREADGROUP, retry, DLQ
+│       └── handlers/
+│           ├── taskCreated.ts      # Writes AuditLog for CREATED events
+│           ├── taskUpdated.ts      # Writes AuditLog for UPDATED events
+│           └── taskDeleted.ts      # Writes AuditLog for DELETED events
+├── nginx/
+│   └── nginx.conf
+├── docker-compose.yml
+├── docker-compose.test.yml
+├── .env.example
+└── README.md
+```
+
+---
+
+## Data Model
+
+```
+User ──< Board ──< Task
+User ──< AuditLog
+```
+
+| Model | Key fields |
+|-------|-----------|
+| `User` | id (UUID), email (unique), password (bcrypt hash) |
+| `Board` | id (UUID), name, ownerId → User |
+| `Task` | id (UUID), title, description?, status (TODO/IN_PROGRESS/REVIEW/DONE), priority (LOW/MEDIUM/HIGH), boardId → Board |
+| `AuditLog` | id (UUID), action (CREATED/UPDATED/DELETED), entity, entityId, userId → User |
+
+---
+
+## Security Features
+
+- **JWT** — HS256 algorithm pinned; 15-minute access tokens; 7-day refresh tokens
+- **Token rotation** — old refresh token deleted from Redis before issuing a new pair; replay attack returns 401
+- **bcrypt** — cost factor 12 for password hashing
+- **Ownership checks** — every board/task route verifies `req.user.id === resource.ownerId`; mismatch returns 403
+- **Rate limiting** — Redis-backed IP rate limiter on `/auth/login` and `/auth/register`; fails open on Redis error
+- **Helmet** — security headers on every response
+- **CORS** — restricted to `ALLOWED_ORIGINS` env var
+- **Body size limit** — 10kb max; larger bodies return 413
+- **Mass assignment prevention** — Zod `.strict()` on all body schemas; unknown fields rejected with 422
+- **No stack traces in production** — `NODE_ENV=production` strips error details from responses
+
+---
+
+## Milestone Commits
+
+| Day | Commit tag |
+|-----|-----------|
+| 1 | `day-01: environment setup, AppError, global error handler` |
+| 2 | `day-02: typed task routes with Zod validation` |
+| 3 | `day-03: prisma schema, migration, seed data` |
+| 4 | `day-04: boards CRUD, full route layer` |
+| 5 | `week-01 complete: API, auth foundation, Prisma schema` |
+| 6 | `day-06: Redis client, rate limiter middleware` |
+| 7 | `day-07: refresh token rotation, logout endpoint` |
+| 8 | `day-08: Redis Stream events, worker consumer, AuditLog integration` |
+| 9 | `day-09: integration test suite` |
+| 10 | `week-02 complete: Redis, worker, auth hardening, test suite` |
+| 11 | `day-11: Helmet, CORS, ownership checks` |
+| 12 | `day-12: brute-force protection, mass assignment prevention` |
+| 13 | `day-13: Pino structured logging` |
+| 14 | `day-14: health checks, DLQ documentation` |
+| 15 | `week-03 complete: OWASP hardening, production patterns, Security Gate ready` |
+
+---
+
+> Node.js Engineering Program — Part 2 | Stratpoint Global Outsourcing
