@@ -2,13 +2,13 @@
   "info": {
     "_postman_id": "flowboard-capstone-collection-v1",
     "name": "FlowBoard-Capstone",
-    "description": "FlowBoard Production Task Management API — Node.js Engineering Program Part 2 (Stratpoint).\n\nCurrent state: Day 5 — Auth register/login, JWT middleware, ownership checks on all board and task routes.\n\nRequires the FlowBoard-Local environment to be active. Run /auth/register or /auth/login first to populate {{accessToken}}.",
+    "description": "FlowBoard Production Task Management API — Node.js Engineering Program Part 2 (Stratpoint).\n\nCurrent state: Day 6 — Redis client, rate limiter on auth endpoints (10 req / 15 min per IP).\n\nRequires the FlowBoard-Local environment to be active. Run /auth/register or /auth/login first to populate {{accessToken}}.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
       "name": "Auth Endpoints",
-      "description": "Authentication — register and login. Login/register test scripts auto-populate {{accessToken}} and {{refreshToken}} in the environment.",
+      "description": "Authentication — register and login. Login/register test scripts auto-populate {{accessToken}} and {{refreshToken}} in the environment.\n\nRate limit: 10 requests per 15 minutes per IP on both /register and /login. Exceeding the limit returns 429 RATE_LIMIT_EXCEEDED.\n\nTo reset the counter between tests: docker compose exec redis redis-cli DEL \"rate:192.168.65.1\"",
       "item": [
         {
           "name": "/auth/register - Register",
@@ -41,7 +41,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["auth", "register"]
             },
-            "description": "Create a new user account. Returns 201 with accessToken (15m), refreshToken (7d), and user object. Saves tokens and userId to the environment. Returns 409 if email is already registered."
+            "description": "Create a new user account. Returns 201 with accessToken (15m), refreshToken (7d), and user object. Saves tokens and userId to the environment. Returns 409 if email is already registered. Returns 429 after 10 requests within a 15-minute window."
           }
         },
         {
@@ -74,7 +74,57 @@
               "host": ["{{baseUrl}}"],
               "path": ["auth", "login"]
             },
-            "description": "Authenticate and receive a token pair. Returns 200 with accessToken (15m) and refreshToken (7d). Saves tokens to the environment. Returns 401 for any credential failure — same message for unknown email and wrong password."
+            "description": "Authenticate and receive a token pair. Returns 200 with accessToken (15m) and refreshToken (7d). Saves tokens to the environment. Returns 401 for any credential failure — same message for unknown email and wrong password. Returns 429 after 10 requests within a 15-minute window."
+          }
+        },
+        {
+          "name": "/auth/login - Trigger Rate Limit",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Reset note: before running this request to test 429,",
+                  "// clear the Redis key first:",
+                  "// docker compose exec redis redis-cli DEL \"rate:192.168.65.1\""
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const response = pm.response.json();",
+                  "if (pm.response.code === 429) {",
+                  "    pm.test('Rate limit triggered — 429 RATE_LIMIT_EXCEEDED', () => {",
+                  "        pm.expect(response.success).to.be.false;",
+                  "        pm.expect(response.code).to.equal('RATE_LIMIT_EXCEEDED');",
+                  "    });",
+                  "} else {",
+                  "    pm.test('Request passed through — keep sending to hit the limit', () => {",
+                  "        pm.expect(pm.response.code).to.be.oneOf([200, 401]);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"test@test.com\",\n  \"password\": \"wrongpass\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "login"]
+            },
+            "description": "Send this request 11+ times in a row to trigger the rate limiter.\n\nRequests 1–10: 401 INVALID_CREDENTIALS (passes through)\nRequest 11+: 429 RATE_LIMIT_EXCEEDED (rate limiter fires)\n\nThe test script auto-detects which case you are in.\n\nTo reset the counter before testing:\ndocker compose exec redis redis-cli DEL \"rate:192.168.65.1\""
           }
         }
       ]
