@@ -219,12 +219,18 @@ MODIFY  api/src/routes/auth.ts   — add /refresh and /logout handlers
   3. Check `redis.get('refresh:{userId}:{tokenId}')` — `401` if missing.
   4. `redis.del(...)` the old key before issuing the new pair.
   5. Generate new `tokenId` via `crypto.randomUUID()`, store new key, return new token pair.
-- [ ] Write `POST /auth/logout` (requires `authenticate`): `redis.del('refresh:{userId}:{tokenId}')`, return `204`.
+- [ ] Write `POST /auth/logout` (requires `authenticate`):
+  1. Parse `refreshToken` from request body with `RefreshSchema`.
+  2. Call `jwt.verify(refreshToken, JWT_REFRESH_SECRET, { algorithms: ['HS256'] })` to extract `tokenId` (`jti` claim).
+  3. `redis.del('refresh:{req.user.id}:{tokenId}')`.
+  4. If token is already expired/invalid, skip the delete and return `204` — the session is effectively gone.
+  5. Return `204 No Content`.
 
 ### Verify
 - [ ] `POST /auth/refresh` with valid token → `200` with new token pair.
 - [ ] `POST /auth/refresh` with same token again → `401 INVALID_TOKEN` (replay blocked).
-- [ ] `POST /auth/logout` then `POST /auth/refresh` with old token → `401`.
+- [ ] `POST /auth/logout` with `{ refreshToken }` body and Bearer header → `204`.
+- [ ] `POST /auth/refresh` after logout → `401` (Redis key deleted).
 - [ ] `docker compose exec redis redis-cli KEYS "refresh:*"` — key present after login, gone after logout.
 - [ ] `npx tsc --noEmit` — zero errors.
 
@@ -239,32 +245,46 @@ MODIFY  api/src/routes/auth.ts   — add /refresh and /logout handlers
 
 ### Files
 ```
-CREATE  api/src/lib/events.ts
-MODIFY  api/src/routes/tasks.ts        — call publishTaskEvent after each mutation
-CREATE  worker/src/index.ts
-CREATE  worker/src/handlers/taskCreated.ts
-CREATE  worker/src/handlers/taskUpdated.ts
-CREATE  worker/src/handlers/taskDeleted.ts
+CREATE  api/src/lib/events.ts                 — publishTaskEvent (single-object param, fail-open)
+MODIFY  api/src/routes/tasks.ts               — call publishTaskEvent after each mutation
+CREATE  api/src/routes/auditLogs.ts           — GET /audit-logs (F-004)
+MODIFY  api/src/app.ts                        — mount auditLogs router at /audit-logs
+CREATE  worker/src/lib/logger.ts              — Pino singleton (worker is a separate container)
+CREATE  worker/src/lib/prisma.ts              — Prisma Client singleton (worker-specific)
+CREATE  worker/src/lib/redis.ts               — ioredis singleton (worker-specific)
+CREATE  worker/src/index.ts                   — full XREADGROUP consumer loop
 ```
 
+> **Note on handler consolidation:** `CREATED`, `UPDATED`, and `DELETED` all call `prisma.auditLog.create` with the same structure — only the `action` string differs. Per the coding-convention DRY rule (N files differing only by a string literal = one function with a parameter), these are implemented as a single `writeAuditLog(event)` function inside `worker/src/index.ts`. No separate `handlers/` directory is needed.
+
 ### Steps
-- [ ] Write `api/src/lib/events.ts` — `publishTaskEvent(action, taskId, userId, payload)` calls `redis.xadd('tasks:events', '*', ...)` with fields: `action`, `taskId`, `userId`, `payload` (JSON string), `ts` (Date.now() as string).
-- [ ] Call `publishTaskEvent` after every task `POST`, `PATCH`, and `DELETE` — before `res.json()`, after the DB write.
+- [ ] Write `api/src/lib/events.ts`:
+  - Export `publishTaskEvent(event: { action, taskId, userId, payload })` — single-object parameter.
+  - Calls `redis.xadd('tasks:events', '*', 'action', event.action, 'taskId', event.taskId, 'userId', event.userId, 'payload', JSON.stringify(event.payload), 'ts', String(Date.now()))`.
+  - **Fail-open:** catches all Redis errors, logs at `warn`, never throws. The DB write already succeeded; the audit event is best-effort.
+- [ ] Call `publishTaskEvent` in `tasks.ts` after every task `POST`, `PATCH`, and `DELETE` — after the DB write, before `res.json()`.
+- [ ] Write `api/src/routes/auditLogs.ts` — `GET /audit-logs` with `authenticate` middleware; `prisma.auditLog.findMany({ where: { userId: req.user.id }, orderBy: { createdAt: 'desc' } })`; return `{ success: true, data: logs }`.
+- [ ] Mount auditLogs router in `app.ts` at `/audit-logs`.
+- [ ] Write `worker/src/lib/{logger,prisma,redis}.ts` — same singleton patterns as the API lib files; worker is a separate Docker container so it cannot import from `api/src/`.
 - [ ] Write `worker/src/index.ts` — consumer loop:
   1. Create consumer group `audit-group` with `MKSTREAM`; ignore `BUSYGROUP` error.
   2. `XREADGROUP GROUP audit-group worker-1 COUNT 10 BLOCK 5000 STREAMS tasks:events >`.
-  3. For each message, dispatch to the appropriate handler.
-  4. `XACK` only after handler succeeds.
-  5. Retry up to 3 times on failure; push to `tasks:events:dlq` (Redis List, JSON) after 3 failures, then `XACK`.
-- [ ] Write handler files — each calls `prisma.auditLog.create(...)` with `action`, `entity: 'Task'`, `entityId: taskId`, `userId`.
-- [ ] Add `unhandledRejection` handler in worker `index.ts`.
+  3. `parseFields(fields: string[]): TaskEvent` — convert the flat ioredis key/value array to a typed object.
+  4. Validate `event.action` against `KNOWN_ACTIONS` Set at runtime (Redis data is untyped strings).
+  5. `writeAuditLog(event)` — single function, calls `prisma.auditLog.create({ data: { userId, action, entity: 'Task', entityId: taskId } })`.
+  6. `XACK` only after `writeAuditLog` succeeds.
+  7. Retry up to 3 times on failure (`Map<streamId, number>` for in-memory retry count); after 3 failures push to `tasks:events:dlq` (Redis List, JSON), then `XACK`.
+  8. DLQ push in its own try/catch — if it fails, log critical and still `XACK` to prevent PEL growth.
+- [ ] Add `SIGTERM` handler (sets `running = false` to exit loop gracefully) and `unhandledRejection` handler in worker `index.ts`.
 
 ### Verify
 - [ ] Create a task → `docker compose exec redis redis-cli XLEN tasks:events` shows count > 0.
-- [ ] `docker compose exec redis redis-cli XINFO GROUPS tasks:events` — `audit-group` exists.
-- [ ] `GET /audit-logs` → AuditLog rows present after task mutations.
-- [ ] Simulate handler failure (throw error) → message appears in `tasks:events:dlq` after 3 retries.
-- [ ] `npx tsc --noEmit` — zero errors.
+- [ ] `docker compose exec redis redis-cli XINFO GROUPS tasks:events` — `audit-group` present, `name: audit-group`.
+- [ ] `GET /audit-logs` with valid Bearer token → `200` with AuditLog rows (action, entity, entityId).
+- [ ] `GET /audit-logs` without Bearer token → `401 UNAUTHORIZED`.
+- [ ] Simulate Prisma failure in `writeAuditLog` (comment out DB temporarily) → message appears in `tasks:events:dlq` after 3 retries.
+- [ ] `docker compose exec api npx tsc --noEmit` — zero errors.
+- [ ] `docker compose exec worker npx tsc --noEmit` — zero errors.
 
 **Workflow:** `/workflow implement publishTaskEvent, worker consumer loop, and AuditLog integration`
 
@@ -280,13 +300,15 @@ CREATE  worker/src/handlers/taskDeleted.ts
 CREATE  api/tests/auth.test.ts
 CREATE  api/tests/boards.test.ts
 CREATE  api/tests/tasks.test.ts
+CREATE  api/tests/auditLogs.test.ts
 CREATE  api/tests/health.test.ts
 ```
 
 ### Steps
-- [ ] **auth.test.ts**: register success, duplicate email (409), login success, wrong password (401), refresh success, replay attack (second refresh → 401), logout (204), rate limit (429).
+- [ ] **auth.test.ts**: register success, duplicate email (409), login success, wrong password (401), refresh success, replay attack (second refresh → 401), logout (204) — send `{ refreshToken }` in body with Bearer header, rate limit (429).
 - [ ] **boards.test.ts**: list boards (200), create board (201), create with invalid name (422), get own board (200), get other user's board (403), delete own board (204), delete other user's board (403), all routes without token (401).
 - [ ] **tasks.test.ts**: create task (201), create with missing title (422), get own task (200), get other user's task (403), update status (200), update with invalid status (422), update other user's task (403), delete own task (204), delete other user's task (403), all routes without token (401).
+- [ ] **auditLogs.test.ts**: `GET /audit-logs` returns 200 with logs after task mutations; returns 401 without token; returns only the authenticated user's logs (not another user's).
 - [ ] **health.test.ts**: `/health` returns 200 with `uptime`, `/ready` returns 200 with db and redis status.
 - [ ] Each file: `beforeAll` registers test user via API, `afterAll` cleans up in FK-safe order (AuditLog → Task → Board → User) and calls `prisma.$disconnect()`.
 - [ ] Second user registered inline for ownership conflict tests.

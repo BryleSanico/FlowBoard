@@ -94,6 +94,45 @@ const hasExpired = Date.now() > expiresAt
 
 **Co-locate Zod schemas with the route file that owns them.**
 `routes/tasks.ts` defines `CreateTaskSchema`, `UpdateTaskSchema`, and `TaskIdParamSchema` — not in a separate `src/schemas/` folder. Extract to a shared location only when a schema is imported by two or more route files. Premature extraction adds an indirection layer with no benefit when there is no reuse.
+
+---
+
+## File and Module Boundaries
+
+**Interfaces and types follow the same co-location rule as Zod schemas: define where used, extract only when two or more files need it.**
+An interface used by one file lives in that file. An interface needed by two or more files moves to a shared `types.ts`. Copy-pasting an interface across files creates types that drift silently; premature extraction into `types.ts` adds an indirection layer with no benefit.
+```typescript
+// WRONG — same interface duplicated across three files
+// handlers/taskCreated.ts:  interface TaskEvent { ... }
+// handlers/taskUpdated.ts:  interface TaskEvent { ... }   // drifts independently
+// index.ts:                 interface TaskEvent { ... }
+
+// ALSO WRONG — extracted to types.ts when only one file uses it
+// src/types.ts:  export interface TaskEvent { ... }  ← premature extraction
+// index.ts:      import { TaskEvent } from './types' ← only consumer
+
+// CORRECT — co-located when one file uses it
+// index.ts:  interface TaskEvent { ... }  (defined and used in the same file)
+
+// CORRECT — extracted when two or more files need it
+// src/types.ts:  export interface TaskEvent { ... }
+// index.ts:      import { TaskEvent } from './types'
+// handlers.ts:   import { TaskEvent } from './types'
+```
+
+**N files that differ only by a string literal are not N concerns — they are one function with a parameter.**
+Before creating `taskCreated.ts`, `taskUpdated.ts`, and `taskDeleted.ts`, ask: do these functions have meaningfully different logic, or do they call the same code with a different string? If the answer is the same code, write one function that accepts the varying value as an argument. File count is not a proxy for good design.
+```typescript
+// WRONG — three files, identical bodies except for the action string
+// handlers/taskCreated.ts → prisma.auditLog.create({ data: { action: 'CREATED', ... } })
+// handlers/taskUpdated.ts → prisma.auditLog.create({ data: { action: 'UPDATED', ... } })
+// handlers/taskDeleted.ts → prisma.auditLog.create({ data: { action: 'DELETED', ... } })
+
+// CORRECT — one function, action comes from the event itself
+async function writeAuditLog(event: TaskEvent): Promise<void> {
+  await prisma.auditLog.create({ data: { action: event.action, ... } })
+}
+```
 ```typescript
 // WRONG — separate folder when schema is used in exactly one place
 // src/schemas/task.ts  →  imported only by routes/tasks.ts

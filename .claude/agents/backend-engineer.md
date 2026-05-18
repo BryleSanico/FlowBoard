@@ -59,6 +59,10 @@ Produce a concrete blueprint:
 - Security considerations relevant to this feature
 - Which rules apply
 
+**Before finalising the file list, apply these two checks (from `coding-conventions.md`):**
+- *Duplicate logic check:* Do any planned files contain identical logic that differs only by a string/constant? If yes, replace them with one function that takes the varying value as a parameter.
+- *Duplicate type check:* Is any `interface` or `type` defined in more than one planned file? If yes, extract it to a `types.ts` and import from there.
+
 ### Act
 Implement the plan. Rules to apply on every file written:
 - TypeScript strict — zero implicit `any`, all signatures annotated

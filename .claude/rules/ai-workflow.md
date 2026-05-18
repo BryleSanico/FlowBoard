@@ -42,6 +42,12 @@ List which OWASP risks apply and which rules from `auth-and-security.md` must be
 **7. Test cases are listed in the Plan, not after the code.**
 The qa-tester's input belongs at Plan time, not as an afterthought in Verify. Identifying tests before writing code shapes the implementation.
 
+**8. Before finalising the file list, run two DRY checks.**
+
+*Check 1 — duplicate logic:* For every new file in the plan, ask: "Does this file contain meaningfully different logic, or does it call the same code with a different string/constant?" If files differ only by a parameter value, replace them with one function that accepts the varying value as an argument. Three handler files that each call `prisma.auditLog.create` with a different `action` string are one `writeAuditLog(event)` function, not three files.
+
+*Check 2 — duplicate types:* For every new `interface` or `type` in the plan, ask: "Is this shape defined more than once across the planned files?" If yes, add a `types.ts` (or equivalent) to the file list and import from there. An interface copy-pasted into three files is three types waiting to drift silently.
+
 ### Act
 **8. Implement the plan — nothing more.**
 No "while I'm here" refactors, no extra features, no design improvements beyond scope. Every addition must be explicitly requested.

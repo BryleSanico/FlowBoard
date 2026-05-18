@@ -70,11 +70,11 @@ flowboard/
 │       └── health.test.ts
 ├── worker/
 │   └── src/
-│       ├── index.ts                # Consumer loop entry point
-│       └── handlers/
-│           ├── taskCreated.ts
-│           ├── taskUpdated.ts
-│           └── taskDeleted.ts
+│       ├── index.ts                # Consumer loop entry point — XREADGROUP, retry, DLQ, writeAuditLog
+│       └── lib/
+│           ├── logger.ts           # Pino singleton (worker-specific — separate container)
+│           ├── prisma.ts           # Prisma Client singleton (worker-specific)
+│           └── redis.ts            # ioredis singleton (worker-specific)
 ├── docker-compose.yml
 ├── docker-compose.test.yml
 ├── .env.example

@@ -240,6 +240,9 @@ Error 401 — token invalid, expired, or already used (replay attack):
 ```
 Headers: Authorization: Bearer <accessToken>
 
+Request body:
+{ "refreshToken": string }
+
 Response 204 — no body
 
 Error 401 — no/invalid Bearer token:
@@ -253,7 +256,7 @@ Error 401 — no/invalid Bearer token:
 - [ ] Login failure returns the same generic message regardless of whether the email or password is wrong (no user enumeration).
 - [ ] `POST /auth/refresh` deletes the old refresh token from Redis **before** issuing the new pair (rotation window closed).
 - [ ] Using a rotated (already-used) refresh token returns `401` — replay attack blocked.
-- [ ] `POST /auth/logout` deletes the refresh token key from Redis. Subsequent refresh attempts with that token return `401`.
+- [ ] `POST /auth/logout` accepts `refreshToken` in the request body; verifies the JWT to extract `tokenId`; deletes `refresh:{userId}:{tokenId}` from Redis. Subsequent refresh attempts with that token return `401`.
 - [ ] Rate limiter on `/auth/login` and `/auth/register` returns `429` after the configured request limit.
 - [ ] Rate limiter fails open — Redis failure does not block traffic.
 
@@ -599,7 +602,7 @@ Response 503 — dependency unavailable:
 | 1 | 2 | Typed Express route handlers for tasks (GET, POST, PATCH, DELETE); Zod schemas; `tsc --noEmit` passes | `day-02: typed task routes with Zod validation` |
 | 1 | 3 | Prisma schema (User, Board, Task, AuditLog, enums); migration runs; seed loads; Prisma Studio confirms records | `day-03: prisma schema, migration, seed data` |
 | 1 | 4 | Boards CRUD complete; all task routes wired to router and tested in API client | `day-04: boards CRUD, full route layer` |
-| 1 | 5 | `/auth/register` and `/auth/login` return JWT tokens; `authenticate` middleware protects board and task routes; unauthenticated → 401; AuditLog records created on task mutations | `week-01 complete: API, auth foundation, Prisma schema` |
+| 1 | 5 | `/auth/register` and `/auth/login` return JWT tokens; `authenticate` middleware protects board and task routes; unauthenticated → 401 | `week-01 complete: API, auth foundation, Prisma schema` |
 | 2 | 6 | ioredis client; rate limiter middleware on auth endpoints; Redis failure handled gracefully | `day-06: Redis client, rate limiter middleware` |
 | 2 | 7 | `/auth/refresh` with token rotation; `/auth/logout` deletes Redis key; replay attack → 401 | `day-07: refresh token rotation, logout endpoint` |
 | 2 | 8 | `publishTaskEvent` publishes to `tasks:events`; Worker consumer loop via XREADGROUP; AuditLog written; XACK after success; DLQ after 3 retries | `day-08: Redis Stream events, worker consumer, AuditLog integration` |
@@ -629,7 +632,7 @@ This is the final acceptance test. Every item must be verifiable against the run
 - [ ] Login returns `accessToken` (15 min) and `refreshToken` (7 days)
 - [ ] Refresh issues new token pair and invalidates old token in Redis
 - [ ] Replay attack: same refresh token used twice → second use returns `401`
-- [ ] Logout deletes refresh token from Redis
+- [ ] Logout accepts `refreshToken` in request body; deletes `refresh:{userId}:{tokenId}` from Redis
 - [ ] All board and task routes require Bearer token → `401` without it
 - [ ] Accessing another user's resource returns `403`
 
