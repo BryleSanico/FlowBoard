@@ -6,6 +6,7 @@ import redis from './lib/redis'
 import authRouter from './routes/auth'
 import boardsRouter from './routes/boards'
 import tasksRouter from './routes/tasks'
+import auditLogsRouter from './routes/auditLogs'
 
 const REQUIRED_ENV_VARS = ['DATABASE_URL', 'JWT_SECRET', 'JWT_REFRESH_SECRET', 'REDIS_HOST']
 
@@ -22,9 +23,10 @@ app.set('trust proxy', 1)
 
 app.use(express.json())
 
-app.use('/auth', authRouter)
-app.use('/boards', boardsRouter)
-app.use('/tasks', tasksRouter)
+app.use('/auth',        authRouter)
+app.use('/boards',     boardsRouter)
+app.use('/tasks',      tasksRouter)
+app.use('/audit-logs', auditLogsRouter)
 
 // 404 catch-all — must come after all route mounts
 app.use((req: Request, res: Response, next: NextFunction) => {

@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "flowboard-capstone-collection-v1",
     "name": "FlowBoard-Capstone",
-    "description": "FlowBoard Production Task Management API — Node.js Engineering Program Part 2 (Stratpoint).\n\nCurrent state: Day 7 — Refresh token rotation, logout endpoint, Redis-backed session management.\n\nRequires the FlowBoard-Local environment to be active. Run /auth/register or /auth/login first to populate {{accessToken}} and {{refreshToken}}.",
+    "description": "FlowBoard Production Task Management API — Node.js Engineering Program Part 2 (Stratpoint).\n\nCurrent state: Day 8 — Redis Stream events, worker consumer, AuditLog integration.\n\nRequires the FlowBoard-Local environment to be active. Run /auth/register or /auth/login first to populate {{accessToken}} and {{refreshToken}}.\n\nTypical flow:\n1. POST /auth/register — creates user, saves tokens\n2. POST /boards — creates board, saves {{boardId}}\n3. POST /tasks — creates task, saves {{taskId}}\n4. GET /audit-logs — confirms AuditLog row was written by the worker",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -429,6 +429,56 @@
               "path": ["tasks", "{{taskId}}"]
             },
             "description": "Deletes a task. Returns 204 No Content. Returns 403 if the task belongs to a different user."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Audit Log Endpoints",
+      "description": "Audit trail for task mutations. Entries are written asynchronously by the Worker service after it reads from the tasks:events Redis Stream — not by the API directly.\n\nAll requests require Authorization: Bearer {{accessToken}}. Results are scoped to the authenticated user.",
+      "item": [
+        {
+          "name": "/audit-logs - List Audit Logs",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns 200 with audit log array', () => {",
+                  "    const response = pm.response.json();",
+                  "    pm.expect(pm.response.code).to.equal(200);",
+                  "    pm.expect(response.success).to.be.true;",
+                  "    pm.expect(response.data).to.be.an('array');",
+                  "});",
+                  "pm.test('Each log has required fields', () => {",
+                  "    const response = pm.response.json();",
+                  "    if (response.data.length > 0) {",
+                  "        const log = response.data[0];",
+                  "        pm.expect(log).to.have.property('id');",
+                  "        pm.expect(log).to.have.property('action');",
+                  "        pm.expect(log).to.have.property('entity');",
+                  "        pm.expect(log).to.have.property('entityId');",
+                  "        pm.expect(log).to.have.property('createdAt');",
+                  "        pm.expect(['CREATED', 'UPDATED', 'DELETED']).to.include(log.action);",
+                  "        pm.expect(log.entity).to.equal('Task');",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/audit-logs",
+              "host": ["{{baseUrl}}"],
+              "path": ["audit-logs"]
+            },
+            "description": "Returns audit log entries for the authenticated user, ordered newest first.\n\nEntries are created asynchronously by the Worker after task mutations — there may be a short delay between a task POST/PATCH/DELETE and the AuditLog row appearing here.\n\nEach entry:\n- action: CREATED | UPDATED | DELETED\n- entity: Task (always 'Task' for now)\n- entityId: UUID of the task that changed\n- createdAt: ISO 8601 timestamp\n\nReturns 401 without a valid Bearer token.\nReturns only the authenticated user's logs — never another user's.\n\nPrerequisite: run POST /tasks (and optionally PATCH + DELETE) first to generate events, then wait a moment for the worker to process them before calling this endpoint."
           }
         }
       ]
