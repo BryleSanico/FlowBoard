@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "flowboard-capstone-collection-v1",
     "name": "FlowBoard-Capstone",
-    "description": "FlowBoard Production Task Management API — Node.js Engineering Program Part 2 (Stratpoint).\n\nCurrent state: Day 6 — Redis client, rate limiter on auth endpoints (10 req / 15 min per IP).\n\nRequires the FlowBoard-Local environment to be active. Run /auth/register or /auth/login first to populate {{accessToken}}.",
+    "description": "FlowBoard Production Task Management API — Node.js Engineering Program Part 2 (Stratpoint).\n\nCurrent state: Day 7 — Refresh token rotation, logout endpoint, Redis-backed session management.\n\nRequires the FlowBoard-Local environment to be active. Run /auth/register or /auth/login first to populate {{accessToken}} and {{refreshToken}}.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -75,6 +75,132 @@
               "path": ["auth", "login"]
             },
             "description": "Authenticate and receive a token pair. Returns 200 with accessToken (15m) and refreshToken (7d). Saves tokens to the environment. Returns 401 for any credential failure — same message for unknown email and wrong password. Returns 429 after 10 requests within a 15-minute window."
+          }
+        },
+        {
+          "name": "/auth/refresh - Refresh Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const response = pm.response.json();",
+                  "if (response.success && response.data) {",
+                  "    pm.environment.set('accessToken', response.data.accessToken);",
+                  "    pm.environment.set('refreshToken', response.data.refreshToken);",
+                  "    pm.test('Returns new token pair', () => {",
+                  "        pm.expect(response.data.accessToken).to.be.a('string');",
+                  "        pm.expect(response.data.refreshToken).to.be.a('string');",
+                  "    });",
+                  "} else {",
+                  "    pm.test('Refresh failed — check that {{refreshToken}} has not already been used', () => {",
+                  "        pm.expect(response.success).to.be.true;",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "refresh"]
+            },
+            "description": "Exchange a valid refresh token for a new access + refresh token pair (token rotation). The OLD refresh token is immediately invalidated — sending it again returns 401 INVALID_TOKEN (replay attack prevention).\n\nThe test script auto-saves the new accessToken and refreshToken to the environment.\n\nUsage:\n1. Run /auth/login to populate {{refreshToken}}\n2. Run this request — new token pair saved automatically\n3. Run it again with the same {{refreshToken}} — expect 401 (rotation already happened)\n\nNo Authorization header required — the refresh token in the body IS the credential."
+          }
+        },
+        {
+          "name": "/auth/refresh - Replay Attack (expect 401)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// To test the replay attack:",
+                  "// 1. Run /auth/login — saves {{refreshToken}} to env",
+                  "// 2. Run /auth/refresh once — rotates the token, saves new pair",
+                  "// 3. Manually paste the OLD refresh token into the body below",
+                  "// 4. Run this request — expect 401 INVALID_TOKEN"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Replay attack blocked — 401 INVALID_TOKEN', () => {",
+                  "    const response = pm.response.json();",
+                  "    pm.expect(pm.response.code).to.equal(401);",
+                  "    pm.expect(response.success).to.be.false;",
+                  "    pm.expect(response.code).to.equal('INVALID_TOKEN');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"<paste the already-used refresh token here>\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "refresh"]
+            },
+            "description": "Tests the replay attack scenario — using an already-rotated refresh token.\n\nSteps to reproduce:\n1. Run /auth/login — copies {{refreshToken}} to environment\n2. Copy that token value manually\n3. Run /auth/refresh — token is rotated, old token is now dead\n4. Paste the old token into this request body\n5. Run — should return 401 INVALID_TOKEN\n\nExpected: 401 INVALID_TOKEN"
+          }
+        },
+        {
+          "name": "/auth/logout - Logout",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Logout returns 204 No Content', () => {",
+                  "    pm.expect(pm.response.code).to.equal(204);",
+                  "});",
+                  "if (pm.response.code === 204) {",
+                  "    pm.environment.set('accessToken', '');",
+                  "    pm.environment.set('refreshToken', '');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "logout"]
+            },
+            "description": "Invalidates the refresh token server-side by deleting the Redis key. Returns 204 No Content.\n\nThe test script clears {{accessToken}} and {{refreshToken}} from the environment after a successful logout — subsequent requests will return 401 until you log in again.\n\nRequires:\n- Authorization: Bearer {{accessToken}} (valid access token)\n- Body: { refreshToken } (the refresh token to invalidate)\n\nAfter logout:\n- The refresh token is deleted from Redis\n- Running /auth/refresh with the same token returns 401 INVALID_TOKEN\n- The access token expires naturally in ≤15 minutes"
           }
         },
         {
