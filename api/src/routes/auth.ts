@@ -4,6 +4,7 @@ import bcrypt from 'bcrypt'
 import jwt from 'jsonwebtoken'
 import { AppError } from '../errors/AppError'
 import { prisma } from '../lib/prisma'
+import { rateLimiter } from '../middleware/rateLimiter'
 
 const RegisterSchema = z.object({
   email: z.string().email('Invalid email format'),
@@ -102,7 +103,7 @@ export const login = async (
 
 const router = Router()
 
-router.post('/register', register)
-router.post('/login', login)
+router.post('/register', rateLimiter, register)
+router.post('/login', rateLimiter, login)
 
 export default router

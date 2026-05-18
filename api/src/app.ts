@@ -2,6 +2,7 @@ import express, { Request, Response, NextFunction } from 'express'
 import { AppError, globalErrorHandler } from './errors/AppError'
 import logger from './lib/logger'
 import { prisma } from './lib/prisma'
+import redis from './lib/redis'
 import authRouter from './routes/auth'
 import boardsRouter from './routes/boards'
 import tasksRouter from './routes/tasks'
@@ -43,6 +44,7 @@ process.on('SIGTERM', () => {
   logger.info('SIGTERM received — shutting down')
   server.close(async () => {
     await prisma.$disconnect()
+    redis.disconnect()
     process.exit(0)
   })
 })
