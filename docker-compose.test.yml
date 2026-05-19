@@ -3,8 +3,37 @@ services:
     build:
       context: ./api
       target: builder
-    command: npx jest --runInBand --forceExit
+    command: sh -c "npx prisma migrate deploy && npx jest --runInBand --forceExit"
     environment:
       DATABASE_URL: postgresql://postgres:localhost@db:5432/flowboard_test
+      JWT_SECRET: test-jwt-secret-minimum-32-characters-long
+      JWT_REFRESH_SECRET: test-refresh-secret-minimum-32-chars-long
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
       NODE_ENV: test
       LOG_LEVEL: silent
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: localhost
+      POSTGRES_DB: flowboard_test
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5

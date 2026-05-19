@@ -38,18 +38,20 @@ app.use(globalErrorHandler)
 
 const PORT = Number(process.env.PORT) || 3000
 
-const server = app.listen(PORT, () => {
-  logger.info({ port: PORT }, 'API server started')
-})
-
-process.on('SIGTERM', () => {
-  logger.info('SIGTERM received — shutting down')
-  server.close(async () => {
-    await prisma.$disconnect()
-    redis.disconnect()
-    process.exit(0)
+if (process.env.NODE_ENV !== 'test') {
+  const server = app.listen(PORT, () => {
+    logger.info({ port: PORT }, 'API server started')
   })
-})
+
+  process.on('SIGTERM', () => {
+    logger.info('SIGTERM received — shutting down')
+    server.close(async () => {
+      await prisma.$disconnect()
+      redis.disconnect()
+      process.exit(0)
+    })
+  })
+}
 
 process.on('unhandledRejection', (reason) => {
   logger.error({ reason }, 'Unhandled promise rejection')
