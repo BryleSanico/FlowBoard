@@ -4,7 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "docker compose -f docker-compose.test.yml build api && docker compose -f docker-compose.test.yml up",
+    "test:coverage": "docker compose -f docker-compose.test.yml build api && docker compose -f docker-compose.test.yml run --rm api sh -c 'npx prisma migrate deploy && npx jest --runInBand --forceExit --coverage'"
   },
   "keywords": [],
   "author": "",
