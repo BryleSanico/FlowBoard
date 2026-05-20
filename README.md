@@ -21,13 +21,13 @@
 
 FlowBoard runs as five Docker services orchestrated by Docker Compose.
 
-| Service | Technology | Responsibility | Port |
-|---------|-----------|----------------|------|
-| `api` | Node.js 22 / TypeScript / Express | HTTP requests, input validation, business logic, event publishing | 3000 (internal) |
-| `worker` | Node.js 22 / TypeScript | Redis Stream consumer, AuditLog writes, retry/DLQ logic | — |
-| `db` | PostgreSQL 16 | Primary relational data store | 5432 (internal) |
-| `redis` | Redis 7 | Rate limiting, refresh token store, event stream | 6379 (internal) |
-| `nginx` | Nginx Alpine | Reverse proxy — forwards `/api/*` to api container | **80 (host)** |
+| Service  | Technology                        | Responsibility                                                    | Port            |
+| -------- | --------------------------------- | ----------------------------------------------------------------- | --------------- |
+| `api`    | Node.js 22 / TypeScript / Express | HTTP requests, input validation, business logic, event publishing | 3000 (internal) |
+| `worker` | Node.js 22 / TypeScript           | Redis Stream consumer, AuditLog writes, retry/DLQ logic           | —               |
+| `db`     | PostgreSQL 16                     | Primary relational data store                                     | 5432 (internal) |
+| `redis`  | Redis 7                           | Rate limiting, refresh token store, event stream                  | 6379 (internal) |
+| `nginx`  | Nginx Alpine                      | Reverse proxy — forwards `/api/*` to api container                | **80 (host)**   |
 
 Only Nginx is exposed to the host. All other services communicate on the internal Docker network.
 
@@ -72,6 +72,7 @@ SEED_PASSWORD=<YOUR_PASSWORD>
 ```
 
 > JWT secrets must be **at least 32 characters**. Generate a secure value with:
+>
 > ```bash
 > openssl rand -hex 32
 > ```
@@ -128,6 +129,8 @@ Creates one user, two boards, and three tasks with hashed passwords.
 docker compose exec api npx prisma db seed
 ```
 
+> Migrations run automatically on `npm test` and `npm run test:coverage` — no manual step needed for tests.
+
 The seed account credentials are read from `SEED_EMAIL` and `SEED_PASSWORD` in your `.env` file. If either is not set, the seed falls back to:
 
 - **Email:** `dev@flowboard.local`
@@ -149,13 +152,13 @@ Full endpoint contracts, request/response shapes, and error codes are documented
 
 **Endpoint summary**
 
-| Group | Routes |
-|-------|--------|
-| Auth | `POST /auth/register` `POST /auth/login` `POST /auth/refresh` `POST /auth/logout` |
-| Boards | `GET /boards` `POST /boards` `GET /boards/:id` `DELETE /boards/:id` |
-| Tasks | `GET /tasks/:id` `POST /tasks` `PATCH /tasks/:id` `DELETE /tasks/:id` |
-| Audit Logs | `GET /audit-logs` |
-| Health | `GET /health` `GET /ready` |
+| Group      | Routes                                                                            |
+| ---------- | --------------------------------------------------------------------------------- |
+| Auth       | `POST /auth/register` `POST /auth/login` `POST /auth/refresh` `POST /auth/logout` |
+| Boards     | `GET /boards` `POST /boards` `GET /boards/:id` `DELETE /boards/:id`               |
+| Tasks      | `GET /tasks/:id` `POST /tasks` `PATCH /tasks/:id` `DELETE /tasks/:id`             |
+| Audit Logs | `GET /audit-logs`                                                                 |
+| Health     | `GET /health` `GET /ready`                                                        |
 
 All routes are prefixed with `/api` through Nginx. Authenticated routes require `Authorization: Bearer <accessToken>`. All responses use `{ "success": true, "data": ... }` / `{ "success": false, "message": ..., "code": ... }`.
 
@@ -163,40 +166,46 @@ All routes are prefixed with `/api` through Nginx. Authenticated routes require 
 
 ## Running Tests
 
-Tests run inside Docker against a dedicated test database — no host setup needed.
+Tests run inside Docker against a dedicated test database (`flowboard_test`) — no host setup needed.
 
 ### Run the full test suite
 
 ```bash
+npm test
+# or
 docker compose -f docker-compose.test.yml up --build --abort-on-container-exit
 ```
 
-### Run tests interactively (exec into the running test container)
+### Run with coverage report
 
 ```bash
-# Start the test stack
-docker compose -f docker-compose.test.yml up -d --build
-
-# Run all tests
-docker compose -f docker-compose.test.yml exec api npx jest
-
-# Run with coverage report
-docker compose -f docker-compose.test.yml exec api npx jest --coverage
-
-# Run a single test file
-docker compose -f docker-compose.test.yml exec api npx jest tests/auth.test.ts
+npm run test:coverage
+# or
+docker compose -f docker-compose.test.yml run --rm api \
+  sh -c 'npx prisma migrate deploy && npx jest --runInBand --forceExit --coverage'
 ```
+
+### Run a single test file
+
+```bash
+# After npm test has already run (db and redis are still up, schema is applied)
+docker compose -f docker-compose.test.yml run --rm api \
+  sh -c "npx jest --runInBand --forceExit tests/auth.test.ts"
+```
+
+> The test api container exits immediately after `npm test` — `exec` won't work because there is nothing to exec into. `run` creates a fresh one-shot container from the same test image instead.
 
 Coverage gate: **≥ 80% lines** and **≥ 80% branches**.
 
 ### Test files
 
-| File | Coverage |
-|------|----------|
-| `tests/auth.test.ts` | Register, login, refresh, replay attack, logout, rate limit |
-| `tests/boards.test.ts` | CRUD, ownership (403), unauthenticated (401), validation (422) |
-| `tests/tasks.test.ts` | CRUD, ownership (403), unauthenticated (401), validation (422) |
-| `tests/health.test.ts` | `/health` and `/ready` endpoints |
+| File                      | Coverage                                                                             |
+| ------------------------- | ------------------------------------------------------------------------------------ |
+| `tests/auth.test.ts`      | Register, login, refresh, replay attack, logout, rate limit                          |
+| `tests/boards.test.ts`    | CRUD, ownership (403), unauthenticated (401), validation (422)                       |
+| `tests/tasks.test.ts`     | CRUD, ownership (403), unauthenticated (401), validation (422)                       |
+| `tests/auditLogs.test.ts` | `GET /audit-logs` — data isolation, 401 without token                                |
+| `tests/health.test.ts`    | `/health` and `/ready` endpoints (Day 14 — todo placeholders until routes are built) |
 
 ---
 
@@ -206,6 +215,8 @@ Run the type checker inside the container (must pass with zero errors):
 
 ```bash
 docker compose exec api npx tsc --noEmit
+# or (worker)
+docker compose exec worker npx tsc --noEmit
 ```
 
 ---
@@ -240,14 +251,15 @@ flowboard/
 │       ├── auth.test.ts
 │       ├── boards.test.ts
 │       ├── tasks.test.ts
+│       ├── auditLogs.test.ts
 │       └── health.test.ts
 ├── worker/
 │   └── src/
-│       ├── index.ts                # Consumer loop — XREADGROUP, retry, DLQ
-│       └── handlers/
-│           ├── taskCreated.ts      # Writes AuditLog for CREATED events
-│           ├── taskUpdated.ts      # Writes AuditLog for UPDATED events
-│           └── taskDeleted.ts      # Writes AuditLog for DELETED events
+│       ├── index.ts                # Consumer loop — XREADGROUP, writeAuditLog, retry, DLQ
+│       └── lib/
+│           ├── prisma.ts           # Prisma Client singleton (worker-specific)
+│           ├── redis.ts            # ioredis singleton (worker-specific)
+│           └── logger.ts           # Pino singleton (worker-specific)
 ├── nginx/
 │   └── nginx.conf
 ├── docs/
@@ -276,12 +288,12 @@ User ──< AuditLog
 
 ## Documentation
 
-| Document | Description |
-|----------|-------------|
-| [`docs/api-reference.md`](docs/api-reference.md) | Full endpoint contracts, request/response shapes, and error code reference |
-| [`docs/data-model.md`](docs/data-model.md) | ERD diagram, entity field reference, enum values, and the async AuditLog write path |
-| [`docs/error-handling.md`](docs/error-handling.md) | AppError architecture, globalErrorHandler, validation, and common error flows |
-| [`docs/troubleshooting.md`](docs/troubleshooting.md) | Fixes for Docker, database, Redis, auth, worker, TypeScript, and test issues |
+| Document                                             | Description                                                                         |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| [`docs/api-reference.md`](docs/api-reference.md)     | Full endpoint contracts, request/response shapes, and error code reference          |
+| [`docs/data-model.md`](docs/data-model.md)           | ERD diagram, entity field reference, enum values, and the async AuditLog write path |
+| [`docs/error-handling.md`](docs/error-handling.md)   | AppError architecture, globalErrorHandler, validation, and common error flows       |
+| [`docs/troubleshooting.md`](docs/troubleshooting.md) | Fixes for Docker, database, Redis, auth, worker, TypeScript, and test issues        |
 
 ---
 
@@ -302,23 +314,23 @@ User ──< AuditLog
 
 ## Milestone Commits
 
-| Day | Commit tag |
-|-----|-----------|
-| 1 | `day-01: environment setup, AppError, global error handler` |
-| 2 | `day-02: typed task routes with Zod validation` |
-| 3 | `day-03: prisma schema, migration, seed data` |
-| 4 | `day-04: boards CRUD, full route layer` |
-| 5 | `week-01 complete: API, auth foundation, Prisma schema` |
-| 6 | `day-06: Redis client, rate limiter middleware` |
-| 7 | `day-07: refresh token rotation, logout endpoint` |
-| 8 | `day-08: Redis Stream events, worker consumer, AuditLog integration` |
-| 9 | `day-09: integration test suite` |
-| 10 | `week-02 complete: Redis, worker, auth hardening, test suite` |
-| 11 | `day-11: Helmet, CORS, ownership checks` |
-| 12 | `day-12: brute-force protection, mass assignment prevention` |
-| 13 | `day-13: Pino structured logging` |
-| 14 | `day-14: health checks, DLQ documentation` |
-| 15 | `week-03 complete: OWASP hardening, production patterns, Security Gate ready` |
+| Day | Commit tag                                                                    |
+| --- | ----------------------------------------------------------------------------- |
+| 1   | `day-01: environment setup, AppError, global error handler`                   |
+| 2   | `day-02: typed task routes with Zod validation`                               |
+| 3   | `day-03: prisma schema, migration, seed data`                                 |
+| 4   | `day-04: boards CRUD, full route layer`                                       |
+| 5   | `week-01 complete: API, auth foundation, Prisma schema`                       |
+| 6   | `day-06: Redis client, rate limiter middleware`                               |
+| 7   | `day-07: refresh token rotation, logout endpoint`                             |
+| 8   | `day-08: Redis Stream events, worker consumer, AuditLog integration`          |
+| 9   | `day-09: integration test suite`                                              |
+| 10  | `week-02 complete: Redis, worker, auth hardening, test suite`                 |
+| 11  | `day-11: Helmet, CORS, ownership checks`                                      |
+| 12  | `day-12: brute-force protection, mass assignment prevention`                  |
+| 13  | `day-13: Pino structured logging`                                             |
+| 14  | `day-14: health checks, DLQ documentation`                                    |
+| 15  | `week-03 complete: OWASP hardening, production patterns, Security Gate ready` |
 
 ---
 

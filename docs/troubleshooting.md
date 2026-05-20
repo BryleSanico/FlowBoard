@@ -444,14 +444,31 @@ docker compose exec api npx tsc --noEmit
 
 **Fix:**
 ```bash
-# Start the test stack first
-docker compose -f docker-compose.test.yml up -d --build
-
-# Then exec tests into the running container
-docker compose -f docker-compose.test.yml exec api npx jest
+# Simplest — uses the npm script (builds + runs in one command)
+npm test
 ```
 
-Never run `npx jest` from the host — it will try to connect to a database on localhost.
+Never run `npx jest` from the host — it will try to connect to a database on `localhost` instead of the Docker network.
+
+---
+
+### `exec` fails with "service api is not running" after `npm test`
+
+**Cause:** This is expected. The test api container is not a server — its command is `npx jest --forceExit`, which exits immediately when tests finish. After `npm test` completes, the api container is in `Exited` state. `exec` only works on running containers.
+
+**Fix:** Use `run` instead of `exec` to spin up a new one-shot container from the same test image:
+
+```bash
+# Run a specific test file (db and redis from the previous run are still up)
+docker compose -f docker-compose.test.yml run --rm api \
+  sh -c "npx jest --runInBand --forceExit tests/auth.test.ts"
+
+# Run the full suite again without rebuilding (source hasn't changed)
+docker compose -f docker-compose.test.yml run --rm api \
+  sh -c "npx prisma migrate deploy && npx jest --runInBand --forceExit"
+```
+
+`run --rm` creates a fresh container from the test image, runs the command, then removes the container. Omit `npx prisma migrate deploy` on re-runs when you haven't added new migrations — the schema is already applied.
 
 ---
 
@@ -491,7 +508,10 @@ Deleting in any other order triggers foreign key constraint errors.
 
 Run coverage to see exactly which branches are missing:
 ```bash
-docker compose -f docker-compose.test.yml exec api npx jest --coverage
+npm run test:coverage
+# or
+docker compose -f docker-compose.test.yml run --rm api \
+  sh -c 'npx prisma migrate deploy && npx jest --runInBand --forceExit --coverage'
 ```
 
 Look at the `Branch` column — a branch below 80% means a conditional path has no test covering it.
