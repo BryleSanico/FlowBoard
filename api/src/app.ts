@@ -1,4 +1,7 @@
 import express, { Request, Response, NextFunction } from 'express'
+import helmet from 'helmet'
+import cors from 'cors'
+import pinoHttp from 'pino-http'
 import { AppError, globalErrorHandler } from './errors/AppError'
 import logger from './lib/logger'
 import { prisma } from './lib/prisma'
@@ -19,9 +22,21 @@ for (const key of REQUIRED_ENV_VARS) {
 
 const app = express()
 
+// Security middleware — order matters (auth-and-security.md Rule 19)
+app.use(helmet())
+app.use(cors({ origin: process.env.ALLOWED_ORIGINS?.split(',') ?? false, credentials: true }))
+app.use(express.json({ limit: '10kb' }))
 app.set('trust proxy', 1)
-
-app.use(express.json())
+app.use(
+  pinoHttp({
+    logger,
+    customLogLevel: (_req, res, err) => {
+      if (res.statusCode >= 500 || err) return 'error'
+      if (res.statusCode >= 400) return 'warn'
+      return 'info'
+    },
+  })
+)
 
 app.use('/auth',        authRouter)
 app.use('/boards',     boardsRouter)
