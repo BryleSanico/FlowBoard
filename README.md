@@ -79,12 +79,52 @@ SEED_PASSWORD=<YOUR_PASSWORD>
 
 ---
 
+## Scripts
+
+All common operations are available as npm scripts from the project root. `migrate`, `seed`, `studio`, and `typecheck` require the dev stack to be running first (`npm start`).
+
+### Lifecycle
+
+| Script | What it does |
+|--------|-------------|
+| `npm run build` | Build images and start all five services (use after code changes) |
+| `npm start` | Start services without rebuilding (faster on subsequent runs) |
+| `npm run down` | Stop all services |
+| `npm run down:clean` | Stop all services and remove persisted volumes (fresh slate) |
+| `npm run restart:nginx` | Reload Nginx after config changes without restarting the full stack |
+| `npm run logs` | Tail logs for `api` and `worker` |
+
+### Database
+
+| Script | What it does |
+|--------|-------------|
+| `npm run migrate` | Create and apply a new Prisma migration (prompts for a name) |
+| `npm run seed` | Seed development data — one user, two boards, three tasks |
+| `npm run studio` | Open Prisma Studio database browser |
+
+### Development
+
+| Script | What it does |
+|--------|-------------|
+| `npm run typecheck` | Run `tsc --noEmit` inside the api container — must pass with zero errors |
+
+### Testing
+
+| Script | What it does |
+|--------|-------------|
+| `npm test` | Build test image and run the full test suite |
+| `npm run test:coverage` | Build test image and run with coverage report |
+
+---
+
 ## Running the App
 
-### Start all services
-
 ```bash
-docker compose up --build
+# First run or after code changes — rebuilds images
+npm run build
+
+# Subsequent runs — skips rebuild, starts faster
+npm start
 ```
 
 All five services start in the correct order (PostgreSQL and Redis health-checked before the API and Worker come up). No manual steps required.
@@ -102,13 +142,10 @@ curl http://localhost/api/ready
 ### Stop all services
 
 ```bash
-docker compose down
-```
+npm run down
 
-To also remove persisted volumes (database and Redis data):
-
-```bash
-docker compose down -v
+# To also remove persisted volumes (database and Redis data):
+npm run down:clean
 ```
 
 ---
@@ -118,6 +155,8 @@ docker compose down -v
 ### Run migrations
 
 ```bash
+npm run migrate
+# or
 docker compose exec api npx prisma migrate dev --name init
 ```
 
@@ -126,7 +165,7 @@ docker compose exec api npx prisma migrate dev --name init
 Creates one user, two boards, and three tasks with hashed passwords.
 
 ```bash
-docker compose exec api npx prisma db seed
+npm run seed
 ```
 
 > Migrations run automatically on `npm test` and `npm run test:coverage` — no manual step needed for tests.
@@ -141,7 +180,7 @@ Use these credentials with `POST /auth/login` once auth routes are implemented (
 ### Open Prisma Studio (database browser)
 
 ```bash
-docker compose exec api npx prisma studio
+npm run studio
 ```
 
 ---
@@ -214,7 +253,7 @@ Coverage gate: **≥ 80% lines** and **≥ 80% branches**.
 Run the type checker inside the container (must pass with zero errors):
 
 ```bash
-docker compose exec api npx tsc --noEmit
+npm run typecheck
 # or (worker)
 docker compose exec worker npx tsc --noEmit
 ```

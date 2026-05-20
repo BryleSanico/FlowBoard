@@ -82,8 +82,8 @@ docker compose logs api
 
 If PostgreSQL keeps failing, the data directory may be corrupted:
 ```bash
-docker compose down -v   # removes named volumes — destroys all data
-docker compose up --build
+npm run down:clean   # removes named volumes — destroys all data
+npm run build
 ```
 
 ---
@@ -94,7 +94,7 @@ docker compose up --build
 
 **Fix:**
 ```bash
-docker compose up --build
+npm run build
 ```
 
 For faster iteration in development, consider using a bind-mount volume in `docker-compose.yml` and running `tsc --watch` inside the container. That is not the default setup and is not needed for the Security Gate.
@@ -146,7 +146,7 @@ This drops the database, recreates it, and re-applies all migrations from scratc
 docker compose exec db psql -U postgres -d flowboard \
   -c "DELETE FROM \"User\" WHERE email = 'dev@flowboard.local';"
 
-docker compose exec api npx prisma db seed
+npm run seed
 ```
 
 ---
@@ -157,25 +157,25 @@ docker compose exec api npx prisma db seed
 
 **Fix:**
 ```bash
-docker compose exec api npx prisma migrate dev --name init
-docker compose exec api npx prisma db seed
+npm run migrate
+npm run seed
 ```
 
 Then reopen Studio:
 ```bash
-docker compose exec api npx prisma studio
+npm run studio
 ```
 
 ---
 
-### `npx tsc --noEmit` fails with `Cannot find module '@prisma/client'`
+### `npm run typecheck` fails with `Cannot find module '@prisma/client'`
 
 **Cause:** Prisma Client has not been generated yet, or the container was rebuilt without running `prisma generate`.
 
 **Fix:**
 ```bash
 docker compose exec api npx prisma generate
-docker compose exec api npx tsc --noEmit
+npm run typecheck
 ```
 
 `prisma generate` is typically run automatically as a `postinstall` script — confirm `package.json` has this:
@@ -261,8 +261,8 @@ docker compose exec api sh -c 'echo $REDIS_HOST'
 
 **Fix:** Rebuild containers after changing secrets:
 ```bash
-docker compose down
-docker compose up --build
+npm run down
+npm run build
 ```
 
 **Cause 2:** The `Authorization` header format is wrong. It must be `Bearer <token>` — the word `Bearer` followed by a space, then the token. No quotes.
@@ -283,7 +283,7 @@ docker compose up --build
 docker compose exec db psql -U postgres -d flowboard \
   -c "DELETE FROM \"User\" WHERE email = 'dev@flowboard.local';"
 
-docker compose exec api npx prisma db seed
+npm run seed
 ```
 
 Or register a new user directly via the API:
@@ -384,14 +384,31 @@ The JSON entry includes `lastError` — read it to identify the failure. Common 
 
 ## TypeScript
 
-### `npx tsc --noEmit` reports `error TS2307: Cannot find module`
+### `npm run typecheck` prints the tsc help screen instead of checking types
+
+**Symptom:** Running `npm run typecheck` outputs the TypeScript compiler help page and exits with code 1.
+
+**Cause:** The production image (`target: production` in the Dockerfile) only contains `dist/`, `node_modules/`, and `prisma/` — no TypeScript source files and no `tsconfig.json`. When `tsc --noEmit` finds no project, it prints help instead of erroring.
+
+**Fix:** The `typecheck` script uses `docker-compose.test.yml` which builds from `target: builder` (has all source files). No services need to be running — `--no-deps` skips starting db and redis:
+
+```bash
+npm run typecheck
+# Correct output: (no output) = zero errors
+```
+
+If you previously ran a version of the script with `docker compose exec api npx tsc --noEmit`, that exec'd into the production container which has no source files — always use the npm script.
+
+---
+
+### `npm run typecheck` reports `error TS2307: Cannot find module`
 
 **Cause 1:** A new dependency was added to `package.json` but not installed inside the container.
 
 **Fix:**
 ```bash
 docker compose exec api npm install
-docker compose exec api npx tsc --noEmit
+npm run typecheck
 ```
 
 **Cause 2:** A `@types/` package is missing.
@@ -431,7 +448,7 @@ router.get('/:id', getTask)
 **Fix:**
 ```bash
 docker compose exec api npx prisma generate
-docker compose exec api npx tsc --noEmit
+npm run typecheck
 ```
 
 ---
