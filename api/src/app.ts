@@ -10,6 +10,7 @@ import authRouter from './routes/auth'
 import boardsRouter from './routes/boards'
 import tasksRouter from './routes/tasks'
 import auditLogsRouter from './routes/auditLogs'
+import healthRouter from './routes/health'
 
 const REQUIRED_ENV_VARS = ['DATABASE_URL', 'JWT_SECRET', 'JWT_REFRESH_SECRET', 'REDIS_HOST']
 
@@ -38,6 +39,7 @@ app.use(
   })
 )
 
+app.use('/',           healthRouter)
 app.use('/auth',        authRouter)
 app.use('/boards',     boardsRouter)
 app.use('/tasks',      tasksRouter)
