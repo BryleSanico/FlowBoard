@@ -27,7 +27,8 @@ services:
 
   worker:
     build:
-      context: ./worker
+      context: .
+      dockerfile: worker/Dockerfile
       target: production
     env_file:
       - .env
