@@ -3,7 +3,8 @@ name: flowboard-test
 services:
   api:
     build:
-      context: ./api
+      context: .
+      dockerfile: api/Dockerfile
       target: builder
     command: sh -c "npx prisma migrate deploy && npx jest --runInBand --forceExit"
     environment:

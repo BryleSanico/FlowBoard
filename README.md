@@ -49,7 +49,15 @@ git clone <repo-url>
 cd flowboard
 ```
 
-### 2. Create your environment file
+### 2. Install host dependencies
+
+```bash
+npm install
+```
+
+This project uses npm workspaces — one `npm install` at the root installs dependencies for all three packages (`root`, `api`, `worker`) into a single shared `node_modules`. The app itself runs entirely in Docker — this step is for developer tooling only (IDE autocompletion, TypeScript types, log scripts).
+
+### 3. Create your environment file
 
 ```bash
 cp .env.example .env
@@ -87,12 +95,23 @@ All common operations are available as npm scripts from the project root. `migra
 
 | Script | What it does |
 |--------|-------------|
-| `npm run build` | Build images and start all five services (use after code changes) |
-| `npm start` | Start services without rebuilding (faster on subsequent runs) |
+| `npm start` | Start all five services detached (faster on subsequent runs) |
+| `npm run start:build` | Rebuild images and start all five services detached (use after code changes) |
 | `npm run down` | Stop all services |
 | `npm run down:clean` | Stop all services and remove persisted volumes (fresh slate) |
 | `npm run restart:nginx` | Reload Nginx after config changes without restarting the full stack |
-| `npm run logs` | Tail logs for `api` and `worker` |
+
+### Logs
+
+Services run detached — use these to tail logs after `npm start`.
+
+| Script | What it does |
+|--------|-------------|
+| `npm run logs` | Raw JSON logs for both `api` and `worker` (service name prefix included) |
+| `npm run logs:api` | API logs only, formatted with pino-pretty |
+| `npm run logs:worker` | Worker logs only, formatted with pino-pretty |
+
+> `logs:api` and `logs:worker` run `pino-pretty` on the host (not inside Docker). Run `npm install` at the project root once to install it.
 
 ### Database
 
@@ -120,14 +139,22 @@ All common operations are available as npm scripts from the project root. `migra
 ## Running the App
 
 ```bash
-# First run or after code changes — rebuilds images
-npm run build
+# First run or after code changes — rebuilds images, starts detached
+npm run start:build
 
 # Subsequent runs — skips rebuild, starts faster
 npm start
 ```
 
-All five services start in the correct order (PostgreSQL and Redis health-checked before the API and Worker come up). No manual steps required.
+All five services start detached in the correct order (PostgreSQL and Redis health-checked before the API and Worker come up). No manual steps required.
+
+### View logs
+
+```bash
+npm run logs          # raw JSON for both services
+npm run logs:api      # api only, pino-pretty formatted
+npm run logs:worker   # worker only, pino-pretty formatted
+```
 
 ### Verify everything is running
 

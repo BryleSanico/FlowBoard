@@ -4,12 +4,14 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "start": "docker compose up",
-    "build": "docker compose up --build",
+    "start": "docker compose up -d",
+    "start:build": "docker compose up -d --build && docker compose restart nginx",
     "down": "docker compose down",
     "down:clean": "docker compose down -v",
     "restart:nginx": "docker compose restart nginx",
     "logs": "docker compose logs -f api worker",
+    "logs:api": "docker compose logs -f --no-log-prefix api | pino-pretty",
+    "logs:worker": "docker compose logs -f --no-log-prefix worker | pino-pretty",
     "migrate": "docker compose exec api npx prisma migrate dev",
     "seed": "docker compose exec api npx prisma db seed",
     "studio": "docker compose run --rm -p 5555:5555 api npx prisma studio",
@@ -20,5 +22,12 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs"
+  "type": "commonjs",
+  "workspaces": [
+    "api",
+    "worker"
+  ],
+  "devDependencies": {
+    "pino-pretty": "^11.0.0"
+  }
 }
